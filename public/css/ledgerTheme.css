@@ -1,0 +1,384 @@
+/* ledgerTheme.css — Slice 6 Ledger-Punk Triplicate / Dossier Theme
+ *
+ * Layered cleanly over Slice 4's hud.css without modifying Slices 1–5.
+ * Responds to event-driven root attributes set by beltCanvas.js:
+ * - data-assimilation-stage="0|1|2|3" (subtle cleanliness/drift shift, no numeric threshold leaked)
+ * - data-hq-status="STANDARD_HQ|SHOWROOM_CLONE"
+ * - data-combat-mode="TURN_BASED|ARBITRATED_AUTOPILOT"
+ */
+
+:root {
+  /* Base Ledger-Punk workshop palette (Assimilation Stage 0) */
+  --lp-bg: #151412;
+  --lp-bg-grid: rgba(212, 198, 168, 0.045);
+  --lp-surface: #1e1c19;
+  --lp-surface-card: #26231f;
+  --lp-border: #4a4338;
+  --lp-border-strong: #8d7b60;
+  --lp-text: #efe9dc;
+  --lp-text-muted: #b8ae9c;
+
+  /* Faction & triplicate material accents */
+  --lp-rust: #c45b2c;
+  --lp-carbon-yellow: #e8d46b;
+  --lp-carbon-pink: #e6a0b4;
+  --lp-hazard: #e6b800;
+  --lp-telemetry-red: #d9383a;
+  --lp-brass: #b87333;
+  --lp-oxblood: #7c2434;
+  --lp-gilt: #d4af37;
+  --lp-glass-white: #edf3f7;
+  --lp-glass-cyan: #7fd4ec;
+  --lp-glass-ink: #1a2a36;
+
+  --lp-shadow: 3px 3px 0 rgba(0, 0, 0, 0.55);
+  --lp-stamp-bg: rgba(196, 91, 44, 0.16);
+  --lp-stamp-border: var(--lp-rust);
+  --lp-stamp-text: #f3c8a2;
+  --lp-radius: 3px;
+}
+
+/* Subtle visual cleanliness/drift as hidden HQ Assimilation meter rises (Stages 1 -> 3) */
+html[data-assimilation-stage="1"] {
+  --lp-bg: #16171a;
+  --lp-bg-grid: rgba(200, 212, 220, 0.05);
+  --lp-surface: #1f2126;
+  --lp-surface-card: #272a30;
+  --lp-border: #4a505c;
+  --lp-stamp-border: var(--lp-carbon-yellow);
+  --lp-stamp-text: var(--lp-carbon-yellow);
+}
+
+html[data-assimilation-stage="2"] {
+  --lp-bg: #191d22;
+  --lp-bg-grid: rgba(175, 210, 226, 0.065);
+  --lp-surface: #21272e;
+  --lp-surface-card: #29313a;
+  --lp-border: #556675;
+  --lp-border-strong: #87a5b8;
+  --lp-text: #f0f5f8;
+  --lp-text-muted: #a9becb;
+  --lp-shadow: 2px 2px 0 rgba(10, 20, 30, 0.45);
+  --lp-stamp-bg: rgba(127, 212, 236, 0.12);
+  --lp-stamp-border: var(--lp-glass-cyan);
+  --lp-stamp-text: #cdecf6;
+}
+
+html[data-assimilation-stage="3"],
+html[data-hq-status="SHOWROOM_CLONE"] {
+  --lp-bg: #e7eef2;
+  --lp-bg-grid: rgba(44, 66, 81, 0.06);
+  --lp-surface: #f4f8fa;
+  --lp-surface-card: #ffffff;
+  --lp-border: #b3cad6;
+  --lp-border-strong: #6298b0;
+  --lp-text: #182732;
+  --lp-text-muted: #4a6272;
+  --lp-shadow: 0 1px 0 rgba(44, 66, 81, 0.16);
+  --lp-stamp-bg: rgba(127, 212, 236, 0.22);
+  --lp-stamp-border: #3d8fa8;
+  --lp-stamp-text: #182732;
+}
+
+body {
+  background-color: var(--lp-bg);
+  background-image:
+    linear-gradient(to right, var(--lp-bg-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--lp-bg-grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  color: var(--lp-text);
+  transition: background-color 0.35s ease, color 0.35s ease;
+}
+
+/* Grouped top-bar dossier header & telemetry */
+.hud-header {
+  background: var(--lp-surface);
+  border-bottom: 2px solid var(--lp-border-strong);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.22);
+  padding: 0.75rem 1rem;
+  gap: 0.75rem;
+}
+
+.hud-header h1 {
+  font-family: var(--hud-font-mono);
+  font-size: 1rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.hud-header h1::before {
+  content: "Ф·Ъ";
+  display: inline-block;
+  padding: 0.125rem 0.4rem;
+  border: 1.5px solid var(--lp-stamp-border);
+  background: var(--lp-stamp-bg);
+  color: var(--lp-stamp-text);
+  border-radius: var(--lp-radius);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.hud-meta-bar {
+  color: var(--lp-text-muted);
+  background: var(--lp-surface-card);
+  border: 1px solid var(--lp-border);
+  border-radius: var(--lp-radius);
+  padding: 0.3rem 0.6rem;
+}
+
+/* Main workspace */
+.hud-main {
+  max-width: 1180px;
+  padding: 1rem;
+  gap: 1rem;
+}
+
+/* Tactile triplicate / dossier panels */
+.hud-panel {
+  position: relative;
+  background: var(--lp-surface);
+  border: 1.5px solid var(--lp-border);
+  border-top: 3px solid var(--lp-border-strong);
+  border-radius: var(--lp-radius);
+  box-shadow: var(--lp-shadow);
+  padding: 0.875rem 1rem;
+}
+
+.hud-panel h2 {
+  font-family: var(--hud-font-mono);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  color: var(--lp-text);
+  padding-bottom: 0.4rem;
+  border-bottom: 1px dashed var(--lp-border);
+}
+
+/* 2D Belt-Scrolling Stage */
+.belt-stage-panel {
+  border-top-color: var(--lp-rust);
+  padding: 0.75rem;
+  gap: 0.6rem;
+}
+
+html[data-hq-status="SHOWROOM_CLONE"] .belt-stage-panel,
+html[data-combat-mode="ARBITRATED_AUTOPILOT"] .belt-stage-panel {
+  border-top-color: var(--lp-glass-cyan);
+}
+
+.belt-stage-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.belt-stage-header h2 {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.belt-canvas-frame {
+  position: relative;
+  width: 100%;
+  border: 1.5px solid var(--lp-border-strong);
+  border-radius: var(--lp-radius);
+  overflow: hidden;
+  background: #141619;
+}
+
+#belt-canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 6;
+  min-height: 210px;
+  max-height: 310px;
+}
+
+/* Cyrillic glyph stamp legend strip */
+.stamp-ribbon {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  font-family: var(--hud-font-mono);
+  font-size: 0.72rem;
+  color: var(--lp-text-muted);
+}
+
+.stamp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--lp-border);
+  border-radius: var(--lp-radius);
+  background: var(--lp-surface-card);
+  color: var(--lp-text);
+}
+
+.stamp-chip strong {
+  color: var(--lp-carbon-yellow);
+}
+
+html[data-hq-status="SHOWROOM_CLONE"] .stamp-chip strong,
+html[data-assimilation-stage="3"] .stamp-chip strong {
+  color: #1f6d86;
+}
+
+/* Triplicate card styling for squad ledgers & global modifiers */
+.hud-card {
+  background: var(--lp-surface-card);
+  border: 1px solid var(--lp-border);
+  border-left: 4px solid var(--lp-brass);
+  border-radius: var(--lp-radius);
+  color: var(--lp-text);
+}
+
+.hud-card-header {
+  border-bottom: 1px dotted var(--lp-border);
+  padding-bottom: 0.25rem;
+  margin-bottom: 0.35rem;
+}
+
+.hud-badge {
+  border: 1px solid var(--lp-stamp-border);
+  background: var(--lp-stamp-bg);
+  color: var(--lp-stamp-text);
+  border-radius: var(--lp-radius);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.hud-badge--active {
+  border-color: var(--lp-glass-cyan);
+  background: rgba(127, 212, 236, 0.2);
+  color: var(--lp-text);
+}
+
+/* Tactile stamp buttons */
+.hud-button-row[hidden] {
+  display: none;
+}
+
+.hud-btn {
+  font-family: var(--hud-font-mono);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  background: var(--lp-surface-card);
+  border: 1.5px solid var(--lp-border-strong);
+  border-radius: var(--lp-radius);
+  color: var(--lp-text);
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.35);
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.hud-btn:hover:not(:disabled) {
+  border-color: var(--lp-carbon-yellow);
+  background: var(--lp-stamp-bg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hud-btn:active:not(:disabled) {
+    transform: translate(1px, 1px);
+  }
+}
+
+.hud-btn--danger {
+  border-color: var(--lp-telemetry-red);
+}
+
+.hud-btn--danger:hover:not(:disabled) {
+  border-color: var(--lp-telemetry-red);
+  background: rgba(217, 56, 58, 0.18);
+}
+
+.hud-muted {
+  color: var(--lp-text-muted);
+}
+
+.hud-progress {
+  height: 0.85rem;
+  accent-color: var(--lp-rust);
+}
+
+.hud-log {
+  background: var(--lp-surface-card);
+  border: 1px solid var(--lp-border);
+  border-radius: var(--lp-radius);
+  padding: 0.5rem 0.75rem 0.5rem 1.75rem;
+  color: var(--lp-text);
+}
+
+/* Crisp, zero-friction Arbitration Active visual shift */
+html[data-combat-mode="ARBITRATED_AUTOPILOT"] .hud-banner {
+  background: linear-gradient(90deg, #edf3f7 0%, #d8ecf4 100%);
+  border: 2px solid var(--lp-glass-cyan);
+  color: var(--lp-glass-ink);
+  font-family: var(--hud-font-mono);
+  letter-spacing: 0.05em;
+  box-shadow: 0 0 0 2px rgba(127, 212, 236, 0.25);
+}
+
+html[data-combat-mode="ARBITRATED_AUTOPILOT"] #hud-turn-controls {
+  position: relative;
+  opacity: 0.55;
+  padding: 0.4rem;
+  border: 1px dashed var(--lp-glass-cyan);
+  border-radius: var(--lp-radius);
+}
+
+html[data-combat-mode="ARBITRATED_AUTOPILOT"] #hud-autopilot-controls .hud-btn {
+  border-color: var(--lp-glass-cyan);
+  background: rgba(127, 212, 236, 0.2);
+}
+
+/* Responsive safeguards for narrow viewports (360px - 640px) */
+@media (max-width: 640px) {
+  .hud-header {
+    padding: 0.6rem 0.75rem;
+  }
+
+  .hud-main {
+    padding: 0.65rem;
+    gap: 0.75rem;
+  }
+
+  .hud-grid {
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+  }
+
+  .hud-panel {
+    padding: 0.75rem;
+  }
+
+  .hud-meta-bar {
+    font-size: 0.75rem;
+    width: 100%;
+  }
+
+  #belt-canvas {
+    min-height: 190px;
+  }
+
+  .hud-button-row {
+    gap: 0.5rem;
+  }
+
+  .hud-btn {
+    flex: 1 1 calc(50% - 0.5rem);
+    min-block-size: 2.5rem;
+    font-size: 0.8125rem;
+  }
+}
+
+@media (pointer: coarse) {
+  .hud-btn {
+    min-block-size: 2.75rem;
+  }
+}
