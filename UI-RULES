@@ -1,0 +1,24 @@
+# UI & HUD Constraints (Arbiter RPG)
+
+**Goal:** Minimalist, playable tactical RPG HUD — NOT a developer debug dashboard or SaaS admin panel.
+
+## 1. Viewport Budget
+- Leave **at least 75% of the gameplay viewport completely unobstructed**.
+- Limit the persistent combat HUD to **3 screen regions max** (e.g., Turn Order strip, Active Unit mini-card, Action Bar).
+- Do NOT fill empty corners or margins with decorative panels.
+
+## 2. Three-Tier Progressive Disclosure
+Never dump all unit stats onto the persistent HUD. Split them strictly into three tiers:
+- **Tier 1 (Always Visible):** Name, HP bar, TP bar, Active Turn indicator.
+- **Tier 2 (On Hover / Select):** Posture, LP, Faction tag, Aggro/threat indicator, Status icons.
+- **Tier 3 (Inspect Drawer / Sub-Menu):** Full attributes, gear breakdown, leveling/XP math, lore/flavor text.
+
+## 3. Visual Restraint & Anti-Clutter
+- **No heavy box borders or nested cards** around individual stats. Use whitespace, subtle alignment, and thin dividers only where separation is required.
+- **Icons over text labels:** Do not write redundant labels like `"HP:"`, `"TP:"`, `"TURN:"`, or `"STATUS:"` when a bar, icon, or position makes it obvious.
+- **No raw formulas, internal IDs, or state flags** in the player-facing UI.
+- **Color hierarchy:** Muted/neutral backgrounds for chrome; reserve high-contrast accents strictly for active selection, warnings, and actionable buttons.
+
+## 4. Separate Debug UI
+- Put **all** raw math, aggro values, coordinates, turn-queue internals, and state flags into a separate **toggleable `F3` Debug Overlay** (hidden by default).
+- When adding a new system, default its telemetry to the `F3` overlay unless explicitly instructed to add it to Tier 1.
