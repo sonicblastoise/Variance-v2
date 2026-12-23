@@ -613,14 +613,17 @@
       const pulse = reducedMotion ? 0.75 : 0.65 + Math.sin(t * 8) * 0.25;
       const gx = cx + facingDir * 24;
       const gy = footY - 34;
-      const glow = ctx.createRadialGradient(gx, gy, 2, gx, gy, 18);
-      glow.addColorStop(0, 'rgba(255, 240, 180,' + pulse.toFixed(2) + ')');
-      glow.addColorStop(0.5, 'rgba(255, 107, 43,' + (pulse * 0.7).toFixed(2) + ')');
-      glow.addColorStop(1, 'rgba(255, 107, 43, 0)');
-      ctx.fillStyle = glow;
+      ctx.globalAlpha = pulse * 0.36;
+      ctx.fillStyle = '#ff6b2b';
       ctx.beginPath();
-      ctx.arc(gx, gy, 18, 0, Math.PI * 2);
+      ctx.arc(gx, gy, 17, 0, Math.PI * 2);
       ctx.fill();
+      ctx.globalAlpha = pulse * 0.85;
+      ctx.fillStyle = '#fff0b4';
+      ctx.beginPath();
+      ctx.arc(gx, gy, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
     } else if (strainKey === 'galling') {
       ctx.strokeStyle = '#d9534f';
       ctx.lineWidth = 2.5;
@@ -742,9 +745,37 @@
     const floorY = Math.round(height * 0.52);
     const laneHeight = height - floorY;
 
-    // Draw up to 4 active squad runners on left half of the belt (staggered X & depth lanes, zero overlap)
+    // Subtle 3-band tactical range dividers (LONG · MID · CLOSE || CLOSE · MID · LONG)
+    ctx.strokeStyle = brightBackdrop ? 'rgba(44, 66, 81, 0.24)' : 'rgba(212, 198, 168, 0.18)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    const centerLineX = Math.round(width * 0.52) + 0.5;
+    ctx.moveTo(centerLineX, floorY);
+    ctx.lineTo(centerLineX, height);
+    ctx.stroke();
+
+    if (!compactLabel) {
+      ctx.fillStyle = brightBackdrop ? 'rgba(44, 66, 81, 0.55)' : 'rgba(212, 198, 168, 0.42)';
+      ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('LONG', Math.round(width * 0.235), floorY + 13);
+      ctx.fillText('MID', Math.round(width * 0.335), floorY + 13);
+      ctx.fillText('CLOSE', Math.round(width * 0.435), floorY + 13);
+      ctx.fillText('CLOSE', Math.round(width * 0.63), floorY + 13);
+      ctx.fillText('MID', Math.round(width * 0.77), floorY + 13);
+      ctx.fillText('LONG', Math.round(width * 0.90), floorY + 13);
+    }
+
+    // Draw up to 4 active squad runners on left half of the belt (positioned by live range band + staggered depth)
     const squadCount = Math.min(4, activeSquad.length);
     const speakerId = presentation.lastCallout && presentation.lastCallout.speakerEntityId;
+    const tacticalUnitStates =
+      runState.campaign &&
+      runState.campaign.tacticalEncounter &&
+      runState.campaign.tacticalEncounter.unitStates
+        ? runState.campaign.tacticalEncounter.unitStates
+        : null;
+
     for (let i = 0; i < squadCount; i += 1) {
       const r = activeSquad[i];
       const pres =
@@ -752,7 +783,19 @@
           ? presentation.runnerPresentations[r.id]
           : null;
       const footY = Math.round(floorY + laneHeight * SQUAD_LANE_ORDER[i % SQUAD_LANE_ORDER.length]);
-      const baseX = Math.round(width * SQUAD_X_FRACS[i % SQUAD_X_FRACS.length]);
+      const liveBand =
+        (tacticalUnitStates && r.id && tacticalUnitStates[r.id] && tacticalUnitStates[r.id].band) ||
+        r.band ||
+        null;
+      const bandFrac =
+        liveBand === 'CLOSE'
+          ? 0.42 + (i % 2) * 0.03
+          : liveBand === 'MID'
+            ? 0.32 + (i % 2) * 0.03
+            : liveBand === 'LONG'
+              ? 0.22 + (i % 2) * 0.03
+              : SQUAD_X_FRACS[i % SQUAD_X_FRACS.length];
+      const baseX = Math.round(width * bandFrac);
       const lunge = visualState.lungeImpulse * (i === 0 ? 16 : 6);
       const cx = baseX + lunge;
 
@@ -792,7 +835,16 @@
       scratchUnit.brightBackdrop = brightBackdrop;
 
       const footY = Math.round(floorY + laneHeight * ENEMY_LANE_ORDER[j % ENEMY_LANE_ORDER.length]);
-      const cx = Math.round(width * enemyXFracs[j % enemyXFracs.length]);
+      const eBand = srcEnemy.band || null;
+      const eFrac =
+        eBand === 'CLOSE'
+          ? 0.63 + (j % 2) * 0.03
+          : eBand === 'MID'
+            ? 0.76 + (j % 2) * 0.03
+            : eBand === 'LONG'
+              ? 0.89 - (j % 2) * 0.02
+              : enemyXFracs[j % enemyXFracs.length];
+      const cx = Math.round(width * eFrac);
       drawUnitSilhouette(ctx, cx, footY, scratchUnit, -1, visualState.time + j, visualState.reducedMotion);
 
       if (isAutopilot) {
@@ -1035,8 +1087,22 @@
         }
       });
     };
+    const onVisibilityChange = function () {
+      if (destroyed) {
+        return;
+      }
+      if (typeof document !== 'undefined' && document.hidden) {
+        stop();
+      } else if (!pausedByUser) {
+        start();
+      }
+    };
+
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('resize', onResize);
+    }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
     }
     if (pauseButton && typeof pauseButton.addEventListener === 'function') {
       pauseButton.addEventListener('click', onPauseClick);
@@ -1044,7 +1110,9 @@
 
     syncThemeAttributes(latestSnapshot);
     resizeCanvas();
-    start();
+    if (!(typeof document !== 'undefined' && document.hidden)) {
+      start();
+    }
 
     return {
       start: start,
@@ -1084,6 +1152,9 @@
         unsubscribe();
         if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
           window.removeEventListener('resize', onResize);
+        }
+        if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+          document.removeEventListener('visibilitychange', onVisibilityChange);
         }
         if (pauseButton && typeof pauseButton.removeEventListener === 'function') {
           pauseButton.removeEventListener('click', onPauseClick);

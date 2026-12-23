@@ -203,6 +203,14 @@
     const equippedGear = Array.isArray(runner && runner.equippedGear)
       ? deepClone(runner.equippedGear)
       : [];
+    if (equippedGear.length === 0 && runner && typeof runner === 'object') {
+      if (runner.weapon && typeof runner.weapon === 'object') {
+        equippedGear.push(deepClone(runner.weapon));
+      }
+      if (runner.tool && typeof runner.tool === 'object') {
+        equippedGear.push(deepClone(runner.tool));
+      }
+    }
 
     const template = {
       templateId: idAlloc.id,
@@ -442,9 +450,36 @@
       });
     }
 
-    // 3. Mothball/deprecate unequipped stash into metaState
+    // 3. Mothball/deprecate unequipped stash (including any campaign armory buckets) into metaState
+    const stashPool = Array.isArray(normalizedRun.unequippedStash)
+      ? normalizedRun.unequippedStash.slice()
+      : [];
+    if (
+      normalizedRun.campaign &&
+      normalizedRun.campaign.inventory &&
+      typeof normalizedRun.campaign.inventory === 'object'
+    ) {
+      const seenIds = Object.create(null);
+      for (let s = 0; s < stashPool.length; s += 1) {
+        if (stashPool[s] && stashPool[s].id) {
+          seenIds[stashPool[s].id] = true;
+        }
+      }
+      const buckets = ['weapons', 'mods', 'tools'];
+      for (let b = 0; b < buckets.length; b += 1) {
+        const list = normalizedRun.campaign.inventory[buckets[b]];
+        if (!Array.isArray(list)) continue;
+        for (let k = 0; k < list.length; k += 1) {
+          const entry = list[k];
+          if (entry && typeof entry === 'object' && (!entry.id || !seenIds[entry.id])) {
+            if (entry.id) seenIds[entry.id] = true;
+            stashPool.push(entry);
+          }
+        }
+      }
+    }
     const mothballedThisCycle = mothballGearItems(
-      normalizedRun.unequippedStash,
+      stashPool,
       sourceCycle,
       nextMeta.mothballedStash,
       cfg

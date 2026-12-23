@@ -392,7 +392,7 @@
     }
 
     // Arbitration capability tracks live 4/4 quorum (unless already triggered)
-    nextState.arbitrationUnlocked = quorum.quorumActive;
+    nextState.arbitrationUnlocked = Boolean(quorum.quorumActive || nextState.arbitrationTriggered);
     nextState.lastQuorumSnapshot = quorum;
 
     const baseGain =
@@ -501,6 +501,7 @@
         nextState.triggerCount >= cfg.aggro.arbitrationTriggerCount
       ) {
         nextState.arbitrationTriggered = true;
+        nextState.arbitrationUnlocked = true;
         arbitrationTriggeredNow = true;
         stepEvents.push({
           type: 'ARBITRATION_TRIGGER_UNLOCKED',
@@ -513,7 +514,11 @@
     }
 
     nextState.meter = meterAfterGain;
-    nextState.events = nextState.events.concat(stepEvents);
+    const maxHistory = (cfg.aggro && cfg.aggro.maxEventHistory) || 128;
+    const mergedEvents = nextState.events.concat(stepEvents);
+    nextState.events = mergedEvents.length > maxHistory
+      ? mergedEvents.slice(mergedEvents.length - maxHistory)
+      : mergedEvents;
 
     return {
       state: nextState,

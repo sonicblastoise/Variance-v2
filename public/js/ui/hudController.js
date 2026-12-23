@@ -237,6 +237,17 @@
       d.COMBAT_CONFIG
     );
 
+    if (Number.isInteger(persistedRun.turnNumber) && persistedRun.turnNumber > 0) {
+      combatState = Object.assign({}, combatState, {
+        turnNumber: persistedRun.turnNumber,
+      });
+    }
+    if (persistedRun.payout && typeof persistedRun.payout === 'object') {
+      combatState = Object.assign({}, combatState, {
+        payout: Object.assign({}, persistedRun.payout),
+      });
+    }
+
     const persistedMode = persistedRun.combatMode;
     const persistedStatus = persistedRun.status;
     const isTerminalPersistedStatus =
@@ -266,6 +277,36 @@
       { runId: combatState.runId },
       d.COMBAT_CONFIG
     );
+    if (
+      persistedRun.aggroSnapshot &&
+      typeof persistedRun.aggroSnapshot === 'object' &&
+      (!persistedRun.aggroSnapshot.runId || persistedRun.aggroSnapshot.runId === combatState.runId)
+    ) {
+      const snap = persistedRun.aggroSnapshot;
+      aggroState = Object.assign({}, aggroState, {
+        meter: Number.isFinite(Number(snap.meter)) ? Number(snap.meter) : aggroState.meter,
+        threshold: Number.isFinite(Number(snap.threshold)) && Number(snap.threshold) > 0
+          ? Number(snap.threshold)
+          : aggroState.threshold,
+        totalAggroAccumulated: Number.isFinite(Number(snap.totalAggroAccumulated))
+          ? Number(snap.totalAggroAccumulated)
+          : 0,
+        triggerCount: Number.isInteger(Number(snap.triggerCount)) ? Number(snap.triggerCount) : 0,
+        stackedEffects: Array.isArray(snap.stackedEffects)
+          ? snap.stackedEffects.map(function (eff) {
+              return Object.assign({}, eff, {
+                modifiers: Object.assign({}, (eff && eff.modifiers) || {}),
+              });
+            })
+          : [],
+        arbitrationUnlocked: Boolean(snap.arbitrationUnlocked),
+        arbitrationTriggered: Boolean(snap.arbitrationTriggered),
+        lastQuorumSnapshot:
+          snap.lastQuorumSnapshot && typeof snap.lastQuorumSnapshot === 'object'
+            ? Object.assign({}, snap.lastQuorumSnapshot)
+            : null,
+      });
+    }
     if (combatState.mode === d.COMBAT_CONFIG.modes.ARBITRATED_AUTOPILOT) {
       aggroState = Object.assign({}, aggroState, {
         arbitrationUnlocked: true,
@@ -356,8 +397,42 @@
     let eventLog = [];
     let lastStatusMessage = 'Ready.';
     let lastCallout = null;
-    let arbitratedPlan = null;
+    let arbitratedPlan =
+      persistedRun.arbitratedPlan &&
+      typeof persistedRun.arbitratedPlan === 'object' &&
+      persistedRun.arbitratedPlan.runId === combatState.runId &&
+      Array.isArray(persistedRun.arbitratedPlan.params)
+        ? {
+            runId: persistedRun.arbitratedPlan.runId,
+            startEncounterIndex: Number(persistedRun.arbitratedPlan.startEncounterIndex) || 0,
+            params: persistedRun.arbitratedPlan.params.slice(),
+          }
+        : null;
+    let turnRunActiveXp = 0;
+    let turnRunBenchXp = 0;
     const listeners = [];
+
+    function buildAggroSnapshot() {
+      return {
+        runId: aggroState.runId,
+        meter: aggroState.meter,
+        threshold: aggroState.threshold,
+        totalAggroAccumulated: aggroState.totalAggroAccumulated,
+        triggerCount: aggroState.triggerCount,
+        stackedEffects: Array.isArray(aggroState.stackedEffects)
+          ? aggroState.stackedEffects.map(function (eff) {
+              return Object.assign({}, eff, {
+                modifiers: Object.assign({}, (eff && eff.modifiers) || {}),
+              });
+            })
+          : [],
+        arbitrationUnlocked: Boolean(aggroState.arbitrationUnlocked),
+        arbitrationTriggered: Boolean(aggroState.arbitrationTriggered),
+        lastQuorumSnapshot: aggroState.lastQuorumSnapshot
+          ? Object.assign({}, aggroState.lastQuorumSnapshot)
+          : null,
+      };
+    }
 
     function syncRunSnapshotFromCombat() {
       runState = Object.assign({}, runState, {
@@ -365,8 +440,18 @@
           runId: combatState.runId,
           floor: (runState.currentRun && runState.currentRun.floor) || 1,
           encounterIndex: combatState.encounterIndex,
+          turnNumber: combatState.turnNumber,
           combatMode: combatState.mode,
           status: combatState.status,
+          aggroSnapshot: buildAggroSnapshot(),
+          arbitratedPlan: arbitratedPlan
+            ? {
+                runId: arbitratedPlan.runId,
+                startEncounterIndex: arbitratedPlan.startEncounterIndex,
+                params: arbitratedPlan.params.slice(),
+              }
+            : null,
+          payout: combatState.payout ? Object.assign({}, combatState.payout) : null,
         },
       });
     }
@@ -493,34 +578,57 @@
       return updated;
     }
 
-    function awardEncounterXpToRoster(enemyLevel, enemyType, questTier, payoutMultiplier) {
+    function getCurrentAuditMod() {
+      const summary = d.ArbiterAggro.getActiveGlobalEffectSummary(aggroState);
+      const bonus =
+        (summary && summary.combinedModifiers && Number(summary.combinedModifiers.auditXpBonus)) ||
+        0;
+      const defaultMod =
+        (d.PROGRESSION_CONFIG &&
+          d.PROGRESSION_CONFIG.encounterXp &&
+          d.PROGRESSION_CONFIG.encounterXp.defaultAuditMod) ||
+        1.0;
+      return Math.round((defaultMod + bonus) * 1e6) / 1e6;
+    }
+
+    function awardEncounterXpToRoster(enemyLevel, enemyType, questTier, payoutMultiplier, explicitAuditMod) {
       const level = enemyLevel || 1;
       const type = enemyType || 'standard';
       const tier = questTier || 1;
       const mult = payoutMultiplier !== undefined ? Number(payoutMultiplier) : 1.0;
+      const auditMod = explicitAuditMod !== undefined ? Number(explicitAuditMod) : getCurrentAuditMod();
+      let leadActiveAwarded = 0;
+      let leadBenchAwarded = 0;
 
-      function applyEncounterToRunner(runner, isBenched) {
+      function applyEncounterToRunner(runner, isBenched, idx) {
         const reward = d.ProgressionMath.calculateEncounterXp(
           {
             enemyLevel: level,
             runnerLevel: runner.level,
             enemyType: type,
             questTier: tier,
+            auditMod: auditMod,
             isBenched: isBenched,
           },
           d.PROGRESSION_CONFIG
         );
-        return applyFlatXpAndLevels(runner, Math.round(reward.xp * mult));
+        const awarded = Math.round(reward.xp * mult);
+        if (!isBenched && idx === 0) {
+          leadActiveAwarded = awarded;
+          leadBenchAwarded = Math.round(reward.benchXp * mult);
+        }
+        return applyFlatXpAndLevels(runner, awarded);
       }
 
       runState = Object.assign({}, runState, {
-        activeSquad: (runState.activeSquad || []).map(function (r) {
-          return applyEncounterToRunner(r, false);
+        activeSquad: (runState.activeSquad || []).map(function (r, idx) {
+          return applyEncounterToRunner(r, false, idx);
         }),
-        bench: (runState.bench || []).map(function (r) {
-          return applyEncounterToRunner(r, true);
+        bench: (runState.bench || []).map(function (r, idx) {
+          return applyEncounterToRunner(r, true, idx);
         }),
       });
+      return { activeXp: leadActiveAwarded, benchXp: leadBenchAwarded };
     }
 
     function applyRawXpToRoster(activeXp, benchXp) {
@@ -545,7 +653,8 @@
           ? Math.max(1, Math.round(runState.activeSquad[0].level || 1))
           : 1;
       const questTier = Math.max(1, (runState.currentRun && runState.currentRun.floor) || 1);
-      const count = Math.max(1, toIndex - fromIndex);
+      const auditMod = getCurrentAuditMod();
+      const count = Math.max(0, toIndex - fromIndex);
       const params = [];
       for (let i = 0; i < count; i += 1) {
         const encNumber = fromIndex + i + 1;
@@ -554,6 +663,7 @@
           runnerLevel: leadLevel,
           enemyType: encNumber >= combatState.totalEncounters ? 'runBoss' : 'standard',
           questTier: questTier,
+          auditMod: auditMod,
         });
       }
       return params;
@@ -630,15 +740,38 @@
           runState.activeSquad && runState.activeSquad.length > 0
             ? Math.max(1, Math.round(runState.activeSquad[0].level))
             : 1;
-        awardEncounterXpToRoster(
+        const awarded = awardEncounterXpToRoster(
           act.enemyLevel || avgLevel,
           act.enemyType || 'standard',
-          act.questTier || 1
+          act.questTier || ((runState.currentRun && runState.currentRun.floor) || 1),
+          1.0,
+          act.auditMod
         );
+        turnRunActiveXp += awarded.activeXp;
+        turnRunBenchXp += awarded.benchXp;
       }
 
-      // Transition into ARBITRATED_AUTOPILOT when final 4/4 Arbitration trigger fires
-      if (aggroRes.arbitrationTriggeredNow) {
+      // Check run completion first so clearing the final encounter never enters phantom autopilot
+      if (
+        combatState.encounterIndex >= combatState.totalEncounters &&
+        combatState.status === d.COMBAT_CONFIG.runStatus.ACTIVE
+      ) {
+        const completeRes = d.CombatStateMachine.completeTurnBasedRun(
+          combatState,
+          d.COMBAT_CONFIG.runStatus.COMPLETED_SUCCESS,
+          {
+            baseLoot: act.baseLoot || 0,
+            activeXpAwarded: turnRunActiveXp,
+            benchXpAwarded: turnRunBenchXp,
+          },
+          d.COMBAT_CONFIG
+        );
+        combatState = completeRes.state;
+        for (let i = 0; i < completeRes.events.length; i += 1) {
+          emitted.push(completeRes.events[i]);
+        }
+        lastStatusMessage = 'Turn-based run completed.';
+      } else if (aggroRes.arbitrationTriggeredNow) {
         const transRes = d.CombatStateMachine.transitionCombatMode(
           combatState,
           d.COMBAT_CONFIG.modes.ARBITRATED_AUTOPILOT,
@@ -652,21 +785,6 @@
           emitted.push(transRes.events[i]);
         }
         lastStatusMessage = 'Arbitration Active — AI Autopilot took over the remaining run.';
-      } else if (
-        combatState.encounterIndex >= combatState.totalEncounters &&
-        combatState.status === d.COMBAT_CONFIG.runStatus.ACTIVE
-      ) {
-        const completeRes = d.CombatStateMachine.completeTurnBasedRun(
-          combatState,
-          d.COMBAT_CONFIG.runStatus.COMPLETED_SUCCESS,
-          { baseLoot: act.baseLoot || 0 },
-          d.COMBAT_CONFIG
-        );
-        combatState = completeRes.state;
-        for (let i = 0; i < completeRes.events.length; i += 1) {
-          emitted.push(completeRes.events[i]);
-        }
-        lastStatusMessage = 'Turn-based run completed.';
       } else {
         lastStatusMessage = 'Turn ' + combatState.turnNumber + ' (' + actionType + ') resolved.';
       }
@@ -698,7 +816,10 @@
      * Spends 1 pending manual attribute point on an Unmended runner via Slice 1.
      */
     function dispatchManualAllocation(runnerId, stat) {
-      if (combatState.mode === d.COMBAT_CONFIG.modes.ARBITRATED_AUTOPILOT) {
+      if (
+        combatState.mode === d.COMBAT_CONFIG.modes.ARBITRATED_AUTOPILOT &&
+        combatState.status === d.COMBAT_CONFIG.runStatus.ACTIVE
+      ) {
         lastStatusMessage = 'Allocation blocked: input_blocked_by_arbitration';
         notify('MANUAL_ALLOCATION_REJECTED', []);
         return { ok: false, reason: 'input_blocked_by_arbitration', state: getState() };
@@ -776,7 +897,7 @@
         if (completed) {
           for (let i = 0; i < customParams.length; i += 1) {
             const p = customParams[i];
-            awardEncounterXpToRoster(p.enemyLevel, p.enemyType, p.questTier, payoutMult);
+            awardEncounterXpToRoster(p.enemyLevel, p.enemyType, p.questTier, payoutMult, p.auditMod);
           }
         }
         return;
@@ -795,14 +916,20 @@
       }
 
       const clearedCount = Math.max(0, nextEncounterIndex - prevEncounterIndex);
-      if (clearedCount === 0) {
+      if (clearedCount === 0 || !plan || !Array.isArray(plan.params) || plan.params.length === 0) {
         return;
       }
       const offset = Math.max(0, prevEncounterIndex - plan.startEncounterIndex);
       for (let i = 0; i < clearedCount; i += 1) {
         const spec = plan.params[offset + i] || plan.params[plan.params.length - 1];
         if (spec) {
-          awardEncounterXpToRoster(spec.enemyLevel, spec.enemyType, spec.questTier, payoutMult);
+          awardEncounterXpToRoster(
+            spec.enemyLevel,
+            spec.enemyType,
+            spec.questTier,
+            payoutMult,
+            spec.auditMod
+          );
         }
       }
     }
@@ -1007,6 +1134,8 @@
       metaState = res.metaState;
       pendingSurvivors = [];
       arbitratedPlan = null;
+      turnRunActiveXp = 0;
+      turnRunBenchXp = 0;
       nextRunSeq = 1;
 
       combatState = d.CombatStateMachine.createCombatState(
@@ -1054,6 +1183,8 @@
       metaState = res.metaState;
       pendingSurvivors = [];
       arbitratedPlan = null;
+      turnRunActiveXp = 0;
+      turnRunBenchXp = 0;
       nextRunSeq = 1;
 
       combatState = d.CombatStateMachine.createCombatState(
@@ -1108,7 +1239,8 @@
         combatState,
         Object.assign(
           {
-            totalEncounters: totalEncounters,
+            totalEncounters:
+              nOpts.totalEncounters !== undefined ? nOpts.totalEncounters : totalEncounters,
           },
           nOpts,
           { runId: deterministicRunId }
@@ -1122,11 +1254,18 @@
       }
       nextRunSeq = nOpts.runId ? parseRunSequence(nOpts.runId) : candidateSeq;
       arbitratedPlan = null;
+      turnRunActiveXp = 0;
+      turnRunBenchXp = 0;
       combatState = res.state;
       aggroState = d.ArbiterAggro.createArbiterAggroState(
         { runId: combatState.runId },
         d.COMBAT_CONFIG
       );
+      if (nOpts.floor !== undefined) {
+        runState = Object.assign({}, runState, {
+          currentRun: Object.assign({}, runState.currentRun, { floor: nOpts.floor }),
+        });
+      }
       syncRunSnapshotFromCombat();
       d.SaveStore.saveState({ runState: runState }, { storage: storage }, d.SAVE_CONFIG);
       lastStatusMessage = 'Started next run in TURN_BASED mode.';
@@ -1134,8 +1273,61 @@
       return { ok: true, state: getState(), events: res.events };
     }
 
+    /**
+     * Controlled campaign state update hook for merged Mezzanine/8x8 Board/3-Band actions.
+     * Keeps all mutations pure-cloned, synced with SaveStore, and broadcast to subscribers.
+     */
+    function dispatchCampaignUpdate(updater, changeType) {
+      if (typeof updater !== 'function') {
+        throw new TypeError('dispatchCampaignUpdate requires an updater function.');
+      }
+      const out = updater({
+        runState: runState,
+        metaState: metaState,
+        combatState: combatState,
+        aggroState: aggroState,
+        rng: rng,
+      });
+      if (!out || out.ok === false) {
+        if (out && out.statusMessage) {
+          lastStatusMessage = out.statusMessage;
+        }
+        return { ok: false, reason: (out && out.reason) || 'rejected', state: getState() };
+      }
+      if (out.runState) {
+        runState = out.runState;
+      }
+      if (out.metaState) {
+        metaState = out.metaState;
+      }
+      if (out.combatState) {
+        combatState = out.combatState;
+      }
+      if (out.aggroState) {
+        aggroState = out.aggroState;
+      }
+      if (Array.isArray(out.pendingSurvivors)) {
+        pendingSurvivors = cloneArray(out.pendingSurvivors);
+      }
+      if (out.statusMessage) {
+        lastStatusMessage = out.statusMessage;
+      }
+      syncRunSnapshotFromCombat();
+      d.SaveStore.saveState(
+        { runState: runState, metaState: metaState },
+        { storage: storage },
+        d.SAVE_CONFIG
+      );
+      const events = Array.isArray(out.events) ? out.events : [];
+      notify(changeType || 'CAMPAIGN_UPDATED', events);
+      return { ok: true, result: out.result || null, state: getState(), events: events };
+    }
+
     return {
       getState: getState,
+      getRng: function () {
+        return rng;
+      },
       subscribe: subscribe,
       dispatchTurnAction: dispatchTurnAction,
       dispatchManualAllocation: dispatchManualAllocation,
@@ -1146,6 +1338,7 @@
       dispatchCleanSlate: dispatchCleanSlate,
       dispatchSave: dispatchSave,
       dispatchNextRun: dispatchNextRun,
+      dispatchCampaignUpdate: dispatchCampaignUpdate,
     };
   }
 
@@ -1202,6 +1395,7 @@
       btnSkill: doc.getElementById('btn-action-skill'),
       btnDefend: doc.getElementById('btn-action-defend'),
       btnAdvance: doc.getElementById('btn-action-advance'),
+      btnNextRun: doc.getElementById('btn-next-run'),
       autopilotControls: doc.getElementById('hud-autopilot-controls'),
       btnAutopilotStep: doc.getElementById('btn-autopilot-step'),
       btnAutopilotResolve: doc.getElementById('btn-autopilot-resolve'),
@@ -1218,6 +1412,8 @@
       btnCleanSlate: doc.getElementById('btn-clean-slate'),
       saveStatus: doc.getElementById('hud-save-status'),
       eventLog: doc.getElementById('hud-event-log'),
+      debugOverlay: doc.getElementById('hud-debug-overlay'),
+      btnToggleDebug: doc.getElementById('btn-toggle-debug'),
     };
 
     const turnButtons = [
@@ -1262,9 +1458,10 @@
       const isTurnBased = s.combatState.mode === d.COMBAT_CONFIG.modes.TURN_BASED;
       const isAutopilot = s.combatState.mode === d.COMBAT_CONFIG.modes.ARBITRATED_AUTOPILOT;
       const isRunActive = s.combatState.status === d.COMBAT_CONFIG.runStatus.ACTIVE;
+      const isActiveAutopilot = isAutopilot && isRunActive;
       const canUseTurnInput = isTurnBased && isRunActive;
 
-      // 1. Header cycle, site & meta status (hidden HQ Assimilation meter/threshold never leaked numerically)
+      // 1. Cycle, site & meta telemetry (hidden HQ Assimilation meter/threshold never leaked numerically)
       if (elements.cycleMeta) {
         const siteSegment =
           s.presentation && s.presentation.site
@@ -1298,17 +1495,23 @@
         turnButtons[i].setAttribute('aria-disabled', String(!canUseTurnInput));
       }
 
+      if (elements.btnNextRun) {
+        const canStartNext = !isRunActive && (s.runState.activeSquad || []).length > 0;
+        elements.btnNextRun.disabled = !canStartNext;
+        elements.btnNextRun.hidden = isRunActive;
+      }
+
       if (elements.autopilotControls) {
         elements.autopilotControls.hidden = !isAutopilot;
       }
       if (elements.btnAutopilotStep) {
-        elements.btnAutopilotStep.disabled = !(isAutopilot && isRunActive);
+        elements.btnAutopilotStep.disabled = !isActiveAutopilot;
       }
       if (elements.btnAutopilotResolve) {
-        elements.btnAutopilotResolve.disabled = !(isAutopilot && isRunActive);
+        elements.btnAutopilotResolve.disabled = !isActiveAutopilot;
       }
 
-      // 3. Arbiter Aggro & Quorum panel
+      // 3. Arbiter Aggro & Quorum telemetry
       if (elements.quorumBadge) {
         elements.quorumBadge.textContent = s.quorum.quorumActive
           ? 'Quorum ' + s.quorum.alignedCount + '/' + s.quorum.quorumSize + ' (2x · Arb Eligible)'
@@ -1366,15 +1569,17 @@
         }
       }
 
-      // 5. Active squad HP/TP/LP & attribute ledgers (read-only)
+      // 5. Active squad HP/TP/LP & attribute ledgers (cached single-pass derived modifiers)
       if (elements.squadList) {
         const squad = s.runState.activeSquad || [];
         const presentations =
           (s.presentation && s.presentation.runnerPresentations) || {};
+        const derivedBySlot = new Array(squad.length);
         let squadSig = '';
         for (let i = 0; i < squad.length; i += 1) {
           const r = squad[i];
           const mods = d.ArbiterAggro.getDerivedCombatModifiers(r, d.COMBAT_CONFIG);
+          derivedBySlot[i] = mods;
           const pres = r.id ? presentations[r.id] : null;
           const attrs = r.attributes || {};
           squadSig +=
@@ -1395,7 +1600,7 @@
           } else {
             for (let i = 0; i < squad.length; i += 1) {
               const r = squad[i];
-              const mods = d.ArbiterAggro.getDerivedCombatModifiers(r, d.COMBAT_CONFIG);
+              const mods = derivedBySlot[i];
               const pres = r.id ? presentations[r.id] : null;
               const labelName = pres ? pres.displayName : (r.name || r.id);
               const classSuffix = pres && pres.classLabel ? ' [' + pres.classLabel + ']' : '';
@@ -1443,7 +1648,7 @@
           s.runState.bench,
           d.SAVE_CONFIG.cycleReset.unmendedEntityId
         );
-        let allocSig = isAutopilot ? 'auto|' : 'turn|';
+        let allocSig = isActiveAutopilot ? 'auto|' : 'turn|';
         for (let i = 0; i < pendingRunners.length; i += 1) {
           const pr = pendingRunners[i];
           const pa = pr.attributes || {};
@@ -1487,7 +1692,7 @@
                   '+' + stat + (atCap ? ' (CAP)' : '')
                 );
                 btn.type = 'button';
-                btn.disabled = atCap || isAutopilot;
+                btn.disabled = atCap || isActiveAutopilot;
                 btn.setAttribute('data-alloc-runner', runner.id);
                 btn.setAttribute('data-alloc-stat', stat);
                 btn.setAttribute('aria-label', 'Allocate 1 ' + stat + ' to ' + (runner.name || runner.id));
@@ -1504,6 +1709,16 @@
       if (elements.btnCycleReset) {
         elements.btnCycleReset.disabled = !s.hqMeterFull;
       }
+      if (elements.btnLegacyStart) {
+        const hasLegacyEligibility =
+          (s.runState.activeSquad || []).length === 0 ||
+          s.pendingSurvivors.length > 0 ||
+          s.metaState.cycleCount > 1 ||
+          s.metaState.hqStatus === d.SAVE_CONFIG.hqStatus.SHOWROOM_CLONE ||
+          s.metaState.mothballedStash.length > 0 ||
+          s.metaState.assimilatedEnemyTemplates.length > 0;
+        elements.btnLegacyStart.disabled = !hasLegacyEligibility;
+      }
       if (elements.saveStatus) {
         elements.saveStatus.textContent = s.lastStatusMessage;
       }
@@ -1511,7 +1726,7 @@
         elements.liveAnnouncer.textContent = s.lastStatusMessage;
       }
 
-      // 8. Compact event log
+      // 8. Compact event log (in-place node reuse — 0 allocations at steady-state 20 lines)
       if (elements.eventLog) {
         const logSig = s.eventLog.join('\n');
         if (
@@ -1519,9 +1734,25 @@
           (s.eventLog.length > 0 && !elements.eventLog.firstChild)
         ) {
           lastLogSig = logSig;
-          clearChildren(elements.eventLog);
-          for (let i = 0; i < s.eventLog.length; i += 1) {
-            elements.eventLog.appendChild(createEl(doc, 'li', '', s.eventLog[i]));
+          const existingChildren = elements.eventLog.children;
+          if (existingChildren && typeof existingChildren.length === 'number') {
+            while (existingChildren.length > s.eventLog.length) {
+              elements.eventLog.removeChild(existingChildren[existingChildren.length - 1]);
+            }
+            for (let i = 0; i < s.eventLog.length; i += 1) {
+              if (i < existingChildren.length) {
+                if (existingChildren[i].textContent !== s.eventLog[i]) {
+                  existingChildren[i].textContent = s.eventLog[i];
+                }
+              } else {
+                elements.eventLog.appendChild(createEl(doc, 'li', '', s.eventLog[i]));
+              }
+            }
+          } else {
+            clearChildren(elements.eventLog);
+            for (let i = 0; i < s.eventLog.length; i += 1) {
+              elements.eventLog.appendChild(createEl(doc, 'li', '', s.eventLog[i]));
+            }
           }
         }
       }
@@ -1548,12 +1779,29 @@
 
     // Event listeners strictly dispatch to store (zero simulation math inside DOM listeners)
     const boundHandlers = [];
-    function bindClick(el, handler) {
+    function bindEvent(el, type, handler) {
       if (!el || typeof el.addEventListener !== 'function') {
         return;
       }
-      el.addEventListener('click', handler);
-      boundHandlers.push({ el: el, type: 'click', handler: handler });
+      el.addEventListener(type, handler);
+      boundHandlers.push({ el: el, type: type, handler: handler });
+    }
+    function bindClick(el, handler) {
+      bindEvent(el, 'click', handler);
+    }
+
+    function toggleDebugOverlay() {
+      if (!elements.debugOverlay) {
+        return false;
+      }
+      elements.debugOverlay.hidden = !elements.debugOverlay.hidden;
+      if (elements.btnToggleDebug) {
+        elements.btnToggleDebug.setAttribute(
+          'aria-expanded',
+          String(!elements.debugOverlay.hidden)
+        );
+      }
+      return !elements.debugOverlay.hidden;
     }
 
     for (let i = 0; i < turnButtons.length; i += 1) {
@@ -1565,6 +1813,9 @@
       })(turnButtons[i]);
     }
 
+    bindClick(elements.btnNextRun, function () {
+      store.dispatchNextRun({});
+    });
     bindClick(elements.btnAutopilotStep, function () {
       store.dispatchStepAutopilot({});
     });
@@ -1583,6 +1834,27 @@
     bindClick(elements.btnCleanSlate, function () {
       store.dispatchCleanSlate({});
     });
+    bindClick(elements.btnToggleDebug, function () {
+      toggleDebugOverlay();
+    });
+
+    // F3 key toggles separate Debug Telemetry Overlay (UI-RULES Section 4)
+    const keyTarget =
+      typeof doc.addEventListener === 'function'
+        ? doc
+        : typeof globalThis !== 'undefined' && typeof globalThis.addEventListener === 'function'
+          ? globalThis
+          : null;
+    if (keyTarget && elements.debugOverlay) {
+      bindEvent(keyTarget, 'keydown', function (e) {
+        if (e && (e.key === 'F3' || e.code === 'F3')) {
+          if (typeof e.preventDefault === 'function') {
+            e.preventDefault();
+          }
+          toggleDebugOverlay();
+        }
+      });
+    }
 
     // Event delegation for dynamically rendered Unmended manual allocation buttons
     bindClick(elements.manualAlloc, function (event) {
@@ -1620,6 +1892,7 @@
       store: store,
       elements: elements,
       render: render,
+      toggleDebugOverlay: toggleDebugOverlay,
       getRenderCount: function () {
         return renderCount;
       },

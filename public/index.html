@@ -3,122 +3,201 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Variance — Minimal HUD Shell</title>
+  <title>Variance — Belt-Scrolling Tactical RPG</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="css/hud.css">
   <link rel="stylesheet" href="css/ledgerTheme.css">
 </head>
 <body>
-  <header class="hud-header">
-    <h1>Variance — Combat &amp; Cycle HUD</h1>
-    <div id="hud-cycle-meta" class="hud-meta-bar"></div>
-  </header>
-
-  <main id="hud-root" class="hud-main">
-    <div id="hud-arbitration-banner" class="hud-banner" role="status" aria-live="polite" hidden>
-      Arbitration Active — AI Autopilot Driving Remaining Run (Player Input Locked)
-    </div>
-
+  <main id="hud-root" class="viewport-shell">
     <div id="hud-live-announcer" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 
-    <section id="belt-stage-section" class="hud-panel belt-stage-panel">
-      <div class="belt-stage-header">
-        <h2>Belt Floor Viewport</h2>
-        <button id="btn-canvas-pause" class="hud-btn" type="button">Pause Canvas</button>
-      </div>
-      <div class="belt-canvas-frame">
-        <canvas id="belt-canvas" width="960" height="300" role="img" aria-label="2D belt-scrolling industrial combat stage"></canvas>
-      </div>
-      <div class="stamp-ribbon" aria-label="Ledger glyph key">
-        <span class="stamp-chip"><strong>Ф</strong> Verify</span>
-        <span class="stamp-chip"><strong>Б</strong> Offspec</span>
-        <span class="stamp-chip"><strong>П</strong> Leak</span>
-        <span class="stamp-chip"><strong>Ж</strong> Workaround</span>
-        <span class="stamp-chip"><strong>Ц</strong> 10y Clock</span>
-        <span class="stamp-chip"><strong>Ш</strong> Drift</span>
-        <span class="stamp-chip"><strong>Щ</strong> Noise-Drop</span>
-        <span class="stamp-chip"><strong>Д</strong> Debit</span>
-        <span class="stamp-chip"><strong>Ъ</strong> Hard Lock</span>
-        <span class="stamp-chip"><strong>ИЗБ</strong> Buffer</span>
-      </div>
+    <!-- Unobstructed Full-Viewport Gameplay Stage (>= 75% unobstructed per UI-RULES §1) -->
+    <section id="belt-stage-section" class="stage-viewport" aria-label="Belt floor combat stage">
+      <canvas id="belt-canvas" width="1280" height="720" role="img" aria-label="Belt-scrolling industrial combat stage"></canvas>
     </section>
 
-    <div class="hud-grid">
-      <section class="hud-panel">
-        <h2>Turn &amp; Combat Mode</h2>
-        <div class="hud-meta-bar">
-          <span id="hud-mode-badge" class="hud-badge">TURN_BASED</span>
-          <span id="hud-turn-readout">Turn 0 · Encounter 0/12</span>
-        </div>
-
-        <div id="hud-turn-controls" class="hud-button-row" role="group" aria-label="Turn actions">
-          <button id="btn-action-attack" class="hud-btn" type="button" data-action-type="ATTACK">Attack</button>
-          <button id="btn-action-skill" class="hud-btn" type="button" data-action-type="SKILL">Skill</button>
-          <button id="btn-action-defend" class="hud-btn" type="button" data-action-type="DEFEND">Defend</button>
-          <button id="btn-action-advance" class="hud-btn" type="button" data-action-type="ADVANCE_ENCOUNTER">Clear Encounter</button>
-        </div>
-
-        <div id="hud-autopilot-controls" class="hud-button-row" role="group" aria-label="Arbitration controls" hidden>
-          <button id="btn-autopilot-step" class="hud-btn" type="button">Step Autopilot</button>
-          <button id="btn-autopilot-resolve" class="hud-btn" type="button">Resolve Arbitrated Run</button>
-        </div>
-      </section>
-
-      <section class="hud-panel" id="hud-aggro-panel">
-        <h2>Arbiter Aggro &amp; Quorum</h2>
-        <div class="hud-meta-bar">
-          <span id="hud-quorum-badge" class="hud-badge">Quorum 0/4</span>
-          <span id="hud-aggro-text">0 / 100</span>
-        </div>
-        <progress id="hud-aggro-meter" class="hud-progress" max="100" value="0" aria-label="Arbiter aggro meter"></progress>
-        <p id="hud-global-effects-summary" class="hud-muted">No stacked global modifiers.</p>
-        <ul id="hud-global-effects" class="hud-list" role="list"></ul>
-      </section>
+    <!-- Arbitration Active Notice (Shown only during ARBITRATED_AUTOPILOT) -->
+    <div id="hud-arbitration-banner" class="hud-banner arb-floating-banner" role="status" aria-live="polite" hidden>
+      Arbitration Active — 0.00% Autopilot Driving Remaining Run
     </div>
 
-    <div class="hud-grid">
-      <section class="hud-panel">
-        <h2>Active Squad Ledgers</h2>
-        <ul id="hud-squad-list" class="hud-list" role="list"></ul>
-      </section>
+    <!-- ================= 3 PERSISTENT COMBAT HUD REGIONS (UI-RULES §1–§3) ================= -->
 
-      <section class="hud-panel">
-        <h2>Pending Unmended Manual Allocations</h2>
-        <div id="hud-manual-alloc"></div>
-      </section>
-    </div>
+    <!-- Region 1: Top Center — Site, Turn Order & Hostile Band Targets -->
+    <header id="tactical-top-strip" class="hud-region hud-region--top">
+      <div class="top-strip__bar">
+        <span id="tac-site-title" class="top-strip__site">Belt Bay</span>
+        <div id="tac-turn-track" class="turn-track" aria-label="Turn order"></div>
+        <div class="top-strip__actions">
+          <button id="btn-open-mezzanine" class="chrome-pill" type="button" title="Open Mezzanine &amp; Dossier">
+            Mezzanine <span id="tac-lp-dot" class="lp-dot" hidden aria-label="Unspent growth available"></span>
+          </button>
+          <button id="btn-audio-toggle" class="chrome-pill chrome-pill--icon" type="button" aria-label="Toggle audio">🔇</button>
+        </div>
+      </div>
+      <div id="tac-enemy-track" class="enemy-track" role="group" aria-label="Hostile targets"></div>
+    </header>
 
-    <div class="hud-grid">
-      <section class="hud-panel" id="hud-cycle-controls">
-        <h2>Save &amp; Cycle Controls</h2>
+    <!-- Region 2: Bottom Left — Squad Tier-1 Mini-Cards (Tier-2 on Hover/Select; Click -> Tier-3 Dossier) -->
+    <section id="tactical-squad-strip" class="hud-region hud-region--squad" aria-label="Active squad"></section>
+
+    <!-- Region 3: Bottom Right — Action Bar -->
+    <section id="tactical-action-bar" class="hud-region hud-region--actions" role="group" aria-label="Combat actions"></section>
+
+    <!-- ================= TIER 3 INSPECT & MEZZANINE DRAWER (<dialog>) ================= -->
+    <dialog id="mezzanine-drawer" class="tier3-dialog" aria-labelledby="drawer-corp-title" closedby="any">
+      <div class="tier3-dialog__head">
+        <div>
+          <h1 id="drawer-corp-title" class="tier3-dialog__title">Mezzanine</h1>
+          <div id="drawer-currency" class="tier3-dialog__meta">220₵ · 120 Scrap</div>
+        </div>
+        <button id="btn-close-mezzanine" class="hud-btn" type="button" autofocus>Close</button>
+      </div>
+      <nav id="drawer-tabs" class="drawer-tabs" aria-label="Mezzanine sections">
+        <button type="button" class="drawer-tab is-active" data-drawer-tab="ops">Ops</button>
+        <button type="button" class="drawer-tab" data-drawer-tab="squad">Dossier &amp; 8×8 Board</button>
+        <button type="button" class="drawer-tab" data-drawer-tab="armory">Armory &amp; Mods</button>
+        <button type="button" class="drawer-tab" data-drawer-tab="market">Recruit &amp; Exchange</button>
+        <button type="button" class="drawer-tab" data-drawer-tab="cycle">Cycle &amp; Save</button>
+      </nav>
+      <div id="drawer-body" class="tier3-dialog__body"></div>
+    </dialog>
+
+    <!-- Carbon Milestone Stance Reveal Dialog -->
+    <dialog id="dialog-milestone" class="tier3-dialog tier3-dialog--compact" aria-labelledby="dlg-milestone-title">
+      <h1 id="dlg-milestone-title" class="tier3-dialog__title">Carbon Tier — Postural Fault Lines Unsealed</h1>
+      <p class="drawer-note">
+        Entering Carbon Tier exposes underlying ontological postures. Unmended and House Silas stances now appear on unit hover cards, and Pivot Houses (Chan, Tark, Lian-Ti) may flip between Heraldic and Variance postures in their Dossier.
+      </p>
+      <div class="hud-button-row">
+        <button id="btn-ack-milestone" class="hud-btn" type="button" autofocus>Continue</button>
+      </div>
+    </dialog>
+
+    <!-- Pure Unmended Diamond Victory -> Maintenance Tunnels Breach Dialog -->
+    <dialog id="dialog-diamond-pure" class="tier3-dialog tier3-dialog--compact" aria-labelledby="dlg-pure-title">
+      <h1 id="dlg-pure-title" class="tier3-dialog__title">Diamond Ascension Rejected — Maintenance Tunnels Breached</h1>
+      <p class="drawer-note">
+        With zero House agents deployed across your climb, the Mezzanine floor shears open instead of locking into a Showroom Clone—exposing the Maintenance Tunnels beneath the Baseline Substation.
+      </p>
+      <div class="hud-button-row">
+        <button id="btn-enter-tunnels" class="hud-btn" type="button" autofocus>Confront The Arbiter</button>
+        <button id="btn-prep-tunnels" class="hud-btn" type="button">Prep in Mezzanine First</button>
+      </div>
+    </dialog>
+
+    <!-- Showroom Clone Conversion / Cycle Reset Dialog -->
+    <dialog id="dialog-cycle-reset" class="tier3-dialog tier3-dialog--compact" aria-labelledby="dlg-reset-title" closedby="none">
+      <h1 id="dlg-reset-title" class="tier3-dialog__title">0.00% Stillness — Showroom Clone Conversion</h1>
+      <div id="cycle-reset-summary" class="drawer-note"></div>
+      <div class="hud-button-row">
+        <button id="btn-modal-legacy" class="hud-btn" type="button" autofocus>Legacy Start</button>
+        <button id="btn-modal-clean" class="hud-btn hud-btn--danger" type="button">Clean Slate</button>
+      </div>
+    </dialog>
+
+    <!-- True Ending Victory Dialog -->
+    <dialog id="dialog-true-ending" class="tier3-dialog tier3-dialog--compact" aria-labelledby="dlg-true-title">
+      <h1 id="dlg-true-title" class="tier3-dialog__title">The Arbiter Shattered — Variance Preserved</h1>
+      <p class="drawer-note">
+        Your workshop crew fractured the Baseline Substation from below. The Sprawl stays noisy, weeping, and alive.
+      </p>
+      <div id="true-ending-summary" class="drawer-note"></div>
+      <div class="hud-button-row">
+        <button id="btn-true-continue" class="hud-btn" type="button" autofocus>Continue Endless</button>
+        <button id="btn-true-new-cycle" class="hud-btn" type="button">New Cycle</button>
+      </div>
+    </dialog>
+
+    <!-- ================= SEPARATE F3 DEBUG OVERLAY (UI-RULES §4, HIDDEN BY DEFAULT) ================= -->
+    <aside id="hud-debug-overlay" class="debug-overlay" hidden aria-label="F3 Debug Telemetry Overlay">
+      <div class="debug-overlay__head">
+        <strong>F3 Debug Telemetry</strong>
         <div class="hud-button-row">
-          <button id="btn-save-state" class="hud-btn" type="button">Save State</button>
-          <button id="btn-cycle-reset" class="hud-btn" type="button" disabled>Trigger Cycle Reset</button>
-          <button id="btn-legacy-start" class="hud-btn" type="button">Legacy Start</button>
-          <button id="btn-clean-slate" class="hud-btn hud-btn--danger" type="button">Clean Slate</button>
+          <button id="btn-canvas-pause" class="hud-btn" type="button">Pause Canvas</button>
+          <button id="btn-toggle-debug" class="hud-btn" type="button" aria-expanded="false">Hide [F3]</button>
         </div>
-        <p id="hud-save-status" class="hud-muted">Ready.</p>
-      </section>
+      </div>
 
-      <section class="hud-panel">
-        <h2>Event Log</h2>
-        <ol id="hud-event-log" class="hud-log"></ol>
-      </section>
-    </div>
+      <div id="hud-cycle-meta" class="hud-meta-bar"></div>
+
+      <div class="debug-grid">
+        <section class="hud-panel">
+          <h2>State Machine</h2>
+          <div class="hud-meta-bar">
+            <span id="hud-mode-badge" class="hud-badge">TURN_BASED</span>
+            <span id="hud-turn-readout">Turn 0 · Encounter 0/12</span>
+          </div>
+          <div id="hud-turn-controls" class="hud-button-row" role="group" aria-label="Debug turn actions">
+            <button id="btn-action-attack" class="hud-btn" type="button" data-action-type="ATTACK">Attack</button>
+            <button id="btn-action-skill" class="hud-btn" type="button" data-action-type="SKILL">Skill</button>
+            <button id="btn-action-defend" class="hud-btn" type="button" data-action-type="DEFEND">Defend</button>
+            <button id="btn-action-advance" class="hud-btn" type="button" data-action-type="ADVANCE_ENCOUNTER">Clear Encounter</button>
+            <button id="btn-next-run" class="hud-btn" type="button" hidden>Next Run</button>
+          </div>
+          <div id="hud-autopilot-controls" class="hud-button-row" role="group" aria-label="Debug arbitration controls" hidden>
+            <button id="btn-autopilot-step" class="hud-btn" type="button">Step Autopilot</button>
+            <button id="btn-autopilot-resolve" class="hud-btn" type="button">Resolve Arbitrated Run</button>
+          </div>
+        </section>
+
+        <section class="hud-panel" id="hud-aggro-panel">
+          <h2>Arbiter Aggro &amp; Quorum</h2>
+          <div class="hud-meta-bar">
+            <span id="hud-quorum-badge" class="hud-badge">Quorum 0/4</span>
+            <span id="hud-aggro-text">0 / 100</span>
+          </div>
+          <progress id="hud-aggro-meter" class="hud-progress" max="100" value="0" aria-label="Arbiter aggro meter"></progress>
+          <p id="hud-global-effects-summary" class="hud-muted">No stacked global modifiers.</p>
+          <ul id="hud-global-effects" class="hud-list" role="list"></ul>
+        </section>
+
+        <section class="hud-panel">
+          <h2>Raw Squad Ledgers</h2>
+          <ul id="hud-squad-list" class="hud-list" role="list"></ul>
+        </section>
+
+        <section class="hud-panel">
+          <h2>Manual Tick Queue</h2>
+          <div id="hud-manual-alloc"></div>
+        </section>
+
+        <section class="hud-panel" id="hud-cycle-controls">
+          <h2>Save &amp; Cycle Controls</h2>
+          <div class="hud-button-row">
+            <button id="btn-save-state" class="hud-btn" type="button">Save State</button>
+            <button id="btn-cycle-reset" class="hud-btn" type="button" disabled>Trigger Cycle Reset</button>
+            <button id="btn-legacy-start" class="hud-btn" type="button">Legacy Start</button>
+            <button id="btn-clean-slate" class="hud-btn hud-btn--danger" type="button">Clean Slate</button>
+          </div>
+          <p id="hud-save-status" class="hud-muted">Ready.</p>
+        </section>
+
+        <section class="hud-panel">
+          <h2>Internal Event Log</h2>
+          <ol id="hud-event-log" class="hud-log"></ol>
+        </section>
+      </div>
+    </aside>
   </main>
 
-  <!-- Zero-build ordered scripts: Slices 1–3, Slice 5 naming/flavor, Slice 4 HUD, Slice 6 2D canvas -->
+  <!-- Zero-build ordered scripts (preserving load order & global Variance.* exports) -->
   <script src="js/data/progressionConfig.js"></script>
   <script src="js/data/combatConfig.js"></script>
   <script src="js/data/saveConfig.js"></script>
   <script src="js/data/names.js"></script>
+  <script src="js/data/campaignCatalog.js"></script>
   <script src="js/systems/progressionMath.js"></script>
   <script src="js/systems/arbiterAggro.js"></script>
   <script src="js/systems/combatStateMachine.js"></script>
   <script src="js/systems/saveStore.js"></script>
   <script src="js/systems/cycleReset.js"></script>
   <script src="js/systems/flavorGenerator.js"></script>
+  <script src="js/systems/campaignEngine.js"></script>
   <script src="js/ui/hudController.js"></script>
   <script src="js/render/beltCanvas.js"></script>
+  <script src="js/ui/campaignOverlay.js"></script>
   <script>
     if (window.Variance && window.Variance.HudController) {
       window.Variance.hud = window.Variance.HudController.mountHud({ root: document });
@@ -127,6 +206,13 @@
           canvas: document.getElementById('belt-canvas'),
           store: window.Variance.hud.store,
           pauseButton: document.getElementById('btn-canvas-pause'),
+        });
+      }
+      if (window.Variance.CampaignOverlay) {
+        window.Variance.campaign = window.Variance.CampaignOverlay.mountCampaignOverlay({
+          root: document,
+          store: window.Variance.hud.store,
+          beltCanvas: window.Variance.beltCanvas || null,
         });
       }
     }
