@@ -73,6 +73,14 @@
     };
   }
 
+  function appendBoundedEvents(existingEvents, newEvents, cfg) {
+    const maxHistory = (cfg && cfg.combat && cfg.combat.maxEventHistory) || 128;
+    const merged = (Array.isArray(existingEvents) ? existingEvents : []).concat(newEvents || []);
+    return merged.length > maxHistory
+      ? merged.slice(merged.length - maxHistory)
+      : merged;
+  }
+
   /**
    * Checks whether `mode` is one of the strict combat modes.
    * @param {string} mode
@@ -251,7 +259,7 @@
         reason: check.reason,
         turnNumber: combatState.turnNumber,
       };
-      nextState.events = nextState.events.concat([rejectEvent]);
+      nextState.events = appendBoundedEvents(nextState.events, [rejectEvent], cfg);
       return {
         ok: false,
         transitioned: false,
@@ -286,7 +294,7 @@
           ? 'ARBITRATION_TRIGGERED'
           : 'MANUAL_MODE_RESTORED',
     };
-    nextState.events = nextState.events.concat([transitionEvent]);
+    nextState.events = appendBoundedEvents(nextState.events, [transitionEvent], cfg);
 
     return {
       ok: true,
@@ -326,7 +334,7 @@
         reason: 'run_not_active',
         turnNumber: nextState.turnNumber,
       };
-      nextState.events = nextState.events.concat([evt]);
+      nextState.events = appendBoundedEvents(nextState.events, [evt], cfg);
       return { ok: false, reason: 'run_not_active', state: nextState, events: [evt] };
     }
 
@@ -337,7 +345,7 @@
         mode: nextState.mode,
         turnNumber: nextState.turnNumber,
       };
-      nextState.events = nextState.events.concat([evt]);
+      nextState.events = appendBoundedEvents(nextState.events, [evt], cfg);
       return {
         ok: false,
         reason: 'input_blocked_by_arbitration',
@@ -352,7 +360,7 @@
         reason: 'invalid_action_payload',
         turnNumber: nextState.turnNumber,
       };
-      nextState.events = nextState.events.concat([evt]);
+      nextState.events = appendBoundedEvents(nextState.events, [evt], cfg);
       return {
         ok: false,
         reason: 'invalid_action_payload',
@@ -376,7 +384,7 @@
       actorId: action.actorId,
       actionType: action.type,
     };
-    nextState.events = nextState.events.concat([acceptedEvent]);
+    nextState.events = appendBoundedEvents(nextState.events, [acceptedEvent], cfg);
 
     return {
       ok: true,
@@ -489,7 +497,7 @@
       });
     }
 
-    nextState.events = nextState.events.concat(stepEvents);
+    nextState.events = appendBoundedEvents(nextState.events, stepEvents, cfg);
 
     return {
       ok: true,
@@ -615,7 +623,7 @@
       turnNumber: nextState.turnNumber,
       hqAssimilationDelta: 0,
     };
-    nextState.events = nextState.events.concat([doneEvent]);
+    nextState.events = appendBoundedEvents(nextState.events, [doneEvent], cfg);
 
     return { ok: true, reason: null, state: nextState, events: [doneEvent] };
   }

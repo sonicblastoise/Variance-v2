@@ -64,6 +64,7 @@
       minEncounters: 1,
       autopilotEncountersPerStep: 1,
       allowMidRunExitFromAutopilot: false,
+      maxEventHistory: 128,
     },
 
     arbitration: {
@@ -95,6 +96,7 @@
 
     aggro: {
       minMeter: 0,
+      maxEventHistory: 128,
       triggerThreshold:
         sharedArbitration.aggroTriggerThreshold !== undefined
           ? sharedArbitration.aggroTriggerThreshold

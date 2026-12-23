@@ -135,8 +135,12 @@
         runId: null,
         floor: 1,
         encounterIndex: 0,
+        turnNumber: 0,
         combatMode: cfg.cycleReset.defaultCombatMode,
         status: 'IDLE',
+        aggroSnapshot: null,
+        arbitratedPlan: null,
+        payout: null,
       },
     };
 
@@ -316,6 +320,10 @@
         Number.isInteger(Number(rawRun.encounterIndex)) && Number(rawRun.encounterIndex) >= 0
           ? Number(rawRun.encounterIndex)
           : defaults.currentRun.encounterIndex,
+      turnNumber:
+        Number.isInteger(Number(rawRun.turnNumber)) && Number(rawRun.turnNumber) >= 0
+          ? Number(rawRun.turnNumber)
+          : defaults.currentRun.turnNumber,
       combatMode:
         typeof rawRun.combatMode === 'string' && rawRun.combatMode.length > 0
           ? rawRun.combatMode
@@ -324,6 +332,24 @@
         typeof rawRun.status === 'string' && rawRun.status.length > 0
           ? rawRun.status
           : defaults.currentRun.status,
+      aggroSnapshot:
+        rawRun.aggroSnapshot &&
+        typeof rawRun.aggroSnapshot === 'object' &&
+        !Array.isArray(rawRun.aggroSnapshot)
+          ? deepClone(rawRun.aggroSnapshot)
+          : null,
+      arbitratedPlan:
+        rawRun.arbitratedPlan &&
+        typeof rawRun.arbitratedPlan === 'object' &&
+        !Array.isArray(rawRun.arbitratedPlan)
+          ? deepClone(rawRun.arbitratedPlan)
+          : null,
+      payout:
+        rawRun.payout &&
+        typeof rawRun.payout === 'object' &&
+        !Array.isArray(rawRun.payout)
+          ? deepClone(rawRun.payout)
+          : null,
     };
 
     const normalized = {
@@ -335,6 +361,13 @@
       unequippedStash: unequippedStash,
       currentRun: currentRun,
     };
+    if (
+      working.campaign &&
+      typeof working.campaign === 'object' &&
+      !Array.isArray(working.campaign)
+    ) {
+      normalized.campaign = deepClone(working.campaign);
+    }
 
     return {
       state: normalized,
